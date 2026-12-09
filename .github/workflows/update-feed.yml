@@ -2,46 +2,59 @@ name: Daily Hot Josh Feed Update
 
 on:
   schedule:
-    - cron: '0 11 * * *'  # 6:00 AM Central
+    - cron: '0 11 * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/update-feed.yml'
+      - 'scripts/update_feed.py'
 
 permissions:
   contents: write
 
+concurrency:
+  group: hot-josh-publication
+  cancel-in-progress: false
+
 jobs:
   update-feed:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 6
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Get latest feed from bankofentitlement.com
+          ref: main
+          fetch-depth: 0
+      - name: Prepare the daily briefing
+        run: python3 scripts/update_feed.py
+      - name: Publish the validated briefing
         run: |
-          curl -s https://bankofentitlement.com/hotjosh_feed.php > /dev/null
-          curl -s https://bankofentitlement.com/flashbriefing.json -o flashbriefing.json
-
-      - name: Commit and push updated flashbriefing.json
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git fetch origin
-          git checkout -B main origin/main
-
           git add flashbriefing.json
-
           if git diff --cached --quiet; then
-            echo "No changes to commit."
-          else
-            git commit -m "Automated update: $(date)"
-            git push origin main || echo "Push failed but ignored to prevent failure flag."
+            exit 0
           fi
-
-          exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Publish daily Hot Josh briefing"
+          git push origin HEAD:main
+      - name: Stage public feed for GitHub Pages
+        run: |
+          mkdir -p "$RUNNER_TEMP/public"
+          cp flashbriefing.json "$RUNNER_TEMP/public/"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/public
+  publish-pages:
+    needs: update-feed
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy the public feed
+        id: deployment
+        uses: actions/deploy-pages@v4
