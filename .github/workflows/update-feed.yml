@@ -38,23 +38,3 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m "Publish daily Hot Josh briefing"
           git push origin HEAD:main
-      - name: Stage public feed for GitHub Pages
-        run: |
-          mkdir -p "$RUNNER_TEMP/public"
-          cp flashbriefing.json "$RUNNER_TEMP/public/"
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: ${{ runner.temp }}/public
-  publish-pages:
-    needs: update-feed
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy the public feed
-        id: deployment
-        uses: actions/deploy-pages@v4
