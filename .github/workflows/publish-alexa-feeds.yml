@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/publish-alexa-feeds.yml', 'flashbriefing.json', 'swc-national.json']
+    paths: ['.github/workflows/publish-alexa-feeds.yml', 'flashbriefing.json', 'swc-national.json', 'embert.json', 'embert/**']
 permissions:
   contents: read
 concurrency:
@@ -36,6 +36,8 @@ jobs:
             jq -e 'type == "array" and length > 0 and all(.[]; (.mainText | type == "string" and length > 0))' "$feed" > /dev/null
             cp "$feed" "$RUNNER_TEMP/public/"
           done
+          cp embert.json "$RUNNER_TEMP/public/"
+          cp -R embert "$RUNNER_TEMP/public/"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/public
