@@ -1,0 +1,79 @@
+name: Verify Embert public release
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'embert.json'
+      - '.github/workflows/verify-embert-release.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify public episode feed, audio, website and Spotify RSS
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime, json, re, time, urllib.request, xml.etree.ElementTree as ET
+          from zoneinfo import ZoneInfo
+          from email.utils import parsedate_to_datetime
+          from pathlib import Path
+          from urllib.parse import urlparse
+
+          expected = json.loads(Path('embert.json').read_text())[0]
+          today = datetime.datetime.now(ZoneInfo('America/Chicago')).strftime('%Y%m%d')
+          print('Expected:', expected['uid'], expected['titleText'], flush=True)
+          def request(url, origin=None):
+              headers = {'User-Agent': 'EmbertReleaseVerifier/1.0', 'Cache-Control': 'no-cache'}
+              if origin:
+                  headers['Origin'] = origin
+              with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as response:
+                  return response.read(), response.headers
+          def feed_check():
+              raw, headers = request('https://diversifiedcompany.github.io/flashbriefing/embert.json', 'https://itsembert.com')
+              item = json.loads(raw)[0]
+              assert item['uid'] == expected['uid'] and item['titleText'] == expected['titleText'] and item['streamUrl'] == expected['streamUrl'], 'Public feed differs from committed episode'
+              assert item['uid'].endswith(today), 'Public feed is not dated today in America/Chicago'
+              assert headers.get('Access-Control-Allow-Origin') in ('*', 'https://itsembert.com'), 'Website cannot read feed via CORS'
+              audio, audio_headers = request(item['streamUrl'])
+              assert len(audio) > 100000 and (audio.startswith(b'ID3') or (audio[0] == 255 and audio[1] & 224 == 224)), 'Invalid or missing MP3'
+              source = Path('embert') / urlparse(item['streamUrl']).path.rsplit('/', 1)[-1]
+              assert audio == source.read_bytes(), 'Public audio differs from committed MP3'
+              print('PASS: matching public feed and MP3, bytes:', len(audio), flush=True)
+          def website_check():
+              html, _ = request('https://itsembert.com/')
+              assert b'Play the latest published episode directly here' in html, 'Corrected direct-player page not visible'
+              print('PASS: corrected website HTML is public; feed CORS verified separately.', flush=True)
+          def spotify_check():
+              raw, _ = request('https://anchor.fm/s/8fdc8590/podcast/rss')
+              root = ET.fromstring(raw)
+              def norm(s): return re.sub(r'[^a-z0-9]+', '', s.lower())
+              expected_title = norm(expected['titleText'].split(':', 1)[-1])
+              for item in root.findall('./channel/item'):
+                  title = item.findtext('title') or ''
+                  date = item.findtext('pubDate') or ''
+                  if expected_title in norm(title) and date and parsedate_to_datetime(date).astimezone(ZoneInfo('America/Chicago')).strftime('%Y%m%d') == today:
+                      enclosure = item.find('enclosure')
+                      assert enclosure is not None and enclosure.get('url'), 'Spotify RSS entry has no enclosure'
+                      print('PASS: Spotify-hosted RSS contains today’s episode:', title, flush=True)
+                      return
+              raise AssertionError('Today’s exact episode is not present in Spotify-hosted RSS')
+          failures = []
+          for name, check, attempts in [('public feed/audio', feed_check, 4), ('website', website_check, 4), ('Spotify RSS', spotify_check, 2)]:
+              for attempt in range(attempts):
+                  try:
+                      check()
+                      break
+                  except Exception as error:
+                      print(f'{name} attempt {attempt+1}: {error}', flush=True)
+                      if attempt + 1 == attempts:
+                          failures.append(name)
+                      else:
+                          time.sleep(8)
+          if failures:
+              raise SystemExit('NOT VERIFIED: ' + ', '.join(failures))
+          PY
