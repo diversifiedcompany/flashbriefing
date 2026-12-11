@@ -14,6 +14,35 @@ CENTRAL = ZoneInfo("America/Chicago")
 ARCHIVE_TIP = "9d5cc700c973d993b1a86a1a68abc6644c85518d"
 
 
+# Dated original reserve: used only when the primary generator fails.
+ORIGINAL_RESERVE = {
+    "2026-12-11": (
+        "Hot Josh Daily Dose - The Reserved Seat",
+        "Hot Josh here, CEO of Bank of Entitlement. Today's promotion: our Priority Seating Account. Deposit your dignity and we'll pretend every chair has your name on it. "
+        "Yesterday I went to a concert and discovered a small sign on my preferred seat that said reserved. Naturally, I sat down. I assumed the venue had finally recognized my contribution to society. "
+        "A gentleman arrived with a ticket for the seat. I explained that his ticket was merely a receipt, whereas my presence was an event. The usher disagreed and escorted me to row thirty-eight. "
+        "I demanded binoculars, a complimentary beverage, and a written apology from the orchestra. They offered me directions to my actual seat. "
+        "I spent the first half of the concert drafting a complaint about the obstructed view. It turns out the obstruction was my own complaint letter, which I was holding at eye level. "
+        "Visit Bank of Entitlement dot com. Remember, you are always in the front row of your own imagination.",
+    ),
+}
+
+
+def reserve_edition(now):
+    today = now.astimezone(CENTRAL).date()
+    entry = ORIGINAL_RESERVE.get(today.isoformat())
+    if entry is None:
+        return None
+    title, story = entry
+    return {
+        "uid": f"{today:%Y%m%d}-hotjosh-original",
+        "updateDate": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "titleText": title,
+        "mainText": story,
+        "redirectionUrl": SITE,
+    }
+
+
 def read_item(data):
     items = json.loads(data)
     if not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict):
@@ -70,8 +99,12 @@ def main():
         current, published = read_item(FEED.read_bytes())
     except ValueError:
         current, published = None, None
-    if published and published <= now and published.astimezone(CENTRAL).date() == today:
-        print("Today's edition is already published.")
+    current_today = bool(published and published <= now and published.astimezone(CENTRAL).date() == today)
+    current_encore = bool(current_today and (
+        current["uid"].endswith("-encore") or current["titleText"].startswith("Hot Josh Encore")
+    ))
+    if current_today and not current_encore:
+        print("Today's original edition is already published.")
         return
     try:
         result = download("hotjosh_feed.php").lower()
@@ -83,8 +116,15 @@ def main():
         if current and item["uid"] == current["uid"]:
             raise ValueError("Website reused the previous edition ID")
     except (OSError, ValueError) as exc:
-        print(f"::warning::Website generation unavailable ({type(exc).__name__}). Publishing an archive edition.")
-        item = archive_edition(now)
+        item = reserve_edition(now)
+        if item is not None:
+            print(f"::warning::Website generation unavailable ({type(exc).__name__}). Publishing a prepared original edition.")
+        elif current_encore:
+            print(f"::warning::Website generation still unavailable ({type(exc).__name__}). Keeping today's existing encore for the next retry.")
+            return
+        else:
+            print(f"::warning::Website generation unavailable ({type(exc).__name__}). Publishing an archive edition.")
+            item = archive_edition(now)
     temp = FEED.with_suffix(".tmp")
     temp.write_text(json.dumps([item], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(temp, FEED)
