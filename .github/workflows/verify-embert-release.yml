@@ -9,6 +9,9 @@ on:
       - '.github/scripts/verify_embert.py'
       - '.github/scripts/test_verify_embert.py'
   workflow_dispatch:
+  schedule:
+    - cron: '11 8 * * *'
+      timezone: 'America/Chicago'
 permissions:
   contents: read
 jobs:
