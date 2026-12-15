@@ -10,6 +10,7 @@ on:
       - '.github/workflows/update-feed.yml'
       - 'scripts/update_feed.py'
       - 'scripts/hotjosh_original_reserve.json'
+      - 'scripts/test_update_feed.py'
 
 permissions:
   contents: write
@@ -27,6 +28,15 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+      - name: Test original-only publisher
+        run: python3 -m unittest discover -s scripts -p test_update_feed.py
+      - name: Inspect upstream feed without changing it
+        run: |
+          status=$(curl -sSL --max-time 20 -H 'Cache-Control: no-cache' -o "$RUNNER_TEMP/hotjosh-upstream.json" -w '%{http_code}' https://bankofentitlement.com/flashbriefing.json) || status="unreachable"
+          echo "Upstream feed HTTP status: $status"
+          if [ "$status" = 200 ]; then
+            jq -c '.[0] | {uid,updateDate,titleText}' "$RUNNER_TEMP/hotjosh-upstream.json" || echo "::warning::Upstream response is not a valid feed"
+          fi
       - name: Prepare the daily briefing
         run: python3 scripts/update_feed.py
       - name: Publish the validated briefing
