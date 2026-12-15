@@ -1,52 +1,31 @@
-"""Publish the daily Hot Josh briefing, with attributed archive editions during outages."""
+"""Publish original daily Hot Josh text briefings; never relabel a rerun."""
 import json
 import os
-import subprocess
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from zoneinfo import ZoneInfo
 
 FEED = Path("flashbriefing.json")
+ARCHIVE = Path("hotjosh")
+RESERVE = Path("scripts/hotjosh_original_reserve.json")
 SITE = "https://bankofentitlement.com"
 CENTRAL = ZoneInfo("America/Chicago")
-# Last commit before the repair. Never archive an encore or recursively replay one.
-ARCHIVE_TIP = "9d5cc700c973d993b1a86a1a68abc6644c85518d"
 
 
-# Dated original reserve: used only when the primary generator fails.
-ORIGINAL_RESERVE = {
-    "2026-12-11": (
-        "Hot Josh Daily Dose - The Reserved Seat",
-        "Hot Josh here, CEO of Bank of Entitlement. Today's promotion: our Priority Seating Account. Deposit your dignity and we'll pretend every chair has your name on it. "
-        "Yesterday I went to a concert and discovered a small sign on my preferred seat that said reserved. Naturally, I sat down. I assumed the venue had finally recognized my contribution to society. "
-        "A gentleman arrived with a ticket for the seat. I explained that his ticket was merely a receipt, whereas my presence was an event. The usher disagreed and escorted me to row thirty-eight. "
-        "I demanded binoculars, a complimentary beverage, and a written apology from the orchestra. They offered me directions to my actual seat. "
-        "I spent the first half of the concert drafting a complaint about the obstructed view. It turns out the obstruction was my own complaint letter, which I was holding at eye level. "
-        "Visit Bank of Entitlement dot com. Remember, you are always in the front row of your own imagination.",
-    ),
-}
+def now_utc():
+    return datetime.now(timezone.utc)
 
 
-def reserve_edition(now):
-    today = now.astimezone(CENTRAL).date()
-    entry = ORIGINAL_RESERVE.get(today.isoformat())
-    if entry is None:
-        return None
-    title, story = entry
-    return {
-        "uid": f"{today:%Y%m%d}-hotjosh-original",
-        "updateDate": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "titleText": title,
-        "mainText": story,
-        "redirectionUrl": SITE,
-    }
+def timestamp():
+    return now_utc().strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def read_item(data):
     items = json.loads(data)
     if not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict):
-        raise ValueError("Expected one Hot Josh briefing")
+        raise ValueError("Expected one briefing")
     item = items[0]
     for field in ("uid", "updateDate", "titleText", "mainText"):
         if not isinstance(item.get(field), str) or not item[field].strip():
@@ -55,6 +34,18 @@ def read_item(data):
     if published.tzinfo is None:
         raise ValueError("Missing time zone")
     return item, published
+
+
+def original(item):
+    return not (
+        "encore" in item["uid"].lower()
+        or "encore" in item["titleText"].lower()
+        or item["mainText"].lower().startswith("from the hot josh archives")
+    )
+
+
+def normalized(text):
+    return " ".join(text.lower().split())
 
 
 def download(path):
@@ -66,68 +57,78 @@ def download(path):
     return data
 
 
-def archive_edition(now):
-    history = subprocess.check_output(
-        ["git", "log", "--reverse", "--format=%H", ARCHIVE_TIP, "--", str(FEED)], text=True
-    )
-    stories = {}
-    for commit in history.splitlines():
-        blob = subprocess.run(["git", "show", f"{commit}:{FEED}"], capture_output=True)
-        try:
-            item, published = read_item(blob.stdout)
-        except (ValueError, UnicodeError):
-            continue
-        stories.setdefault(item["mainText"].strip(), published.astimezone(CENTRAL).date())
-    if not stories:
-        raise ValueError("No valid archive editions")
-    today = now.astimezone(CENTRAL).date()
-    offset = (today - date(2026, 12, 10)).days % len(stories)
-    story, original = list(stories.items())[offset]
-    return {
-        "uid": f"{today:%Y%m%d}-hotjosh-encore",
-        "updateDate": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "titleText": f"Hot Josh Encore - From {original:%B %d, %Y}",
-        "mainText": f"From the Hot Josh archives, originally aired {original:%B %d, %Y}. {story}",
-        "redirectionUrl": SITE,
-    }
+def save(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temp, path)
+
+
+def archive_existing(today, item):
+    path = ARCHIVE / f"{today}.json"
+    if not path.exists():
+        save(path, {"intendedDate": today, "preparedForPublicationAt": timestamp(),
+                    "publicationNote": "Existing original recovered from live repository feed.",
+                    "feed": [item]})
 
 
 def main():
-    now = datetime.now(timezone.utc)
-    today = now.astimezone(CENTRAL).date()
+    today = now_utc().astimezone(CENTRAL).date().isoformat()
+    path = ARCHIVE / f"{today}.json"
     try:
         current, published = read_item(FEED.read_bytes())
-    except ValueError:
+    except (OSError, ValueError):
         current, published = None, None
-    current_today = bool(published and published <= now and published.astimezone(CENTRAL).date() == today)
-    current_encore = bool(current_today and (
-        current["uid"].endswith("-encore") or current["titleText"].startswith("Hot Josh Encore")
-    ))
-    if current_today and not current_encore:
-        print("Today's original edition is already published.")
+    if current and original(current) and published <= now_utc() and published.astimezone(CENTRAL).date().isoformat() == today:
+        archive_existing(today, current)
+        print("Today's original is already in the repository.")
         return
-    try:
-        result = download("hotjosh_feed.php").lower()
-        if b"failed" in result or b"model_not_found" in result:
-            raise ValueError("Website generator reported failure")
-        item, published = read_item(download("flashbriefing.json"))
-        if published > datetime.now(timezone.utc) or published.astimezone(CENTRAL).date() != today:
-            raise ValueError("Website returned a stale or future-dated edition")
-        if current and item["uid"] == current["uid"]:
-            raise ValueError("Website reused the previous edition ID")
-    except (OSError, ValueError) as exc:
-        item = reserve_edition(now)
-        if item is not None:
-            print(f"::warning::Website generation unavailable ({type(exc).__name__}). Publishing a prepared original edition.")
-        elif current_encore:
-            print(f"::warning::Website generation still unavailable ({type(exc).__name__}). Keeping today's existing encore for the next retry.")
-            return
-        else:
-            print(f"::warning::Website generation unavailable ({type(exc).__name__}). Publishing an archive edition.")
-            item = archive_edition(now)
-    temp = FEED.with_suffix(".tmp")
-    temp.write_text(json.dumps([item], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp, FEED)
+    if path.exists():
+        archive = json.loads(path.read_text(encoding="utf-8"))
+        item, _ = read_item(json.dumps(archive["feed"]))
+        if archive["intendedDate"] != today or not original(item):
+            raise ValueError("Invalid dated original archive")
+    else:
+        archive = None
+        prior = []
+        for file in ARCHIVE.glob("*.json"):
+            entry = json.loads(file.read_text(encoding="utf-8"))
+            prior.extend(entry["feed"])
+        if current:
+            prior.append(current)
+        try:
+            result = download("hotjosh_feed.php").lower()
+            if b"failed" in result or b"model_not_found" in result:
+                raise ValueError("Website generator reported failure")
+            item, published = read_item(download("flashbriefing.json"))
+            if published > now_utc() or published.astimezone(CENTRAL).date().isoformat() != today:
+                raise ValueError("Website returned a stale or future-dated edition")
+            if not original(item):
+                raise ValueError("Website returned an encore")
+        except (OSError, ValueError) as exc:
+            detail = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
+            print(f"::warning::Website generator unavailable ({detail})")
+            entries = json.loads(RESERVE.read_text(encoding="utf-8")) if RESERVE.exists() else {}
+            entry = entries.get(today)
+            if not entry:
+                raise RuntimeError("No original reserve for today; refusing to substitute an archive") from exc
+            item = {"uid": today.replace("-", "") + "-hotjosh-original",
+                    "updateDate": timestamp(), "titleText": entry["titleText"],
+                    "mainText": entry["mainText"], "redirectionUrl": SITE}
+        if not original(item) or any(
+            item["uid"] == previous["uid"]
+            or normalized(item["mainText"]) == normalized(previous["mainText"])
+            for previous in prior
+        ):
+            raise ValueError("Duplicate or archived story; refusing publication")
+    # Record actual attempt time, not the intended release date.
+    item["updateDate"] = timestamp()
+    archive = archive or {"intendedDate": today, "preparedForPublicationAt": timestamp(),
+                          "publicationNote": "Original text edition; public delivery verified separately."}
+    archive["liveFeedPublicationAttemptAt"] = item["updateDate"]
+    archive["feed"] = [item]
+    save(path, archive)
+    save(FEED, [item])
     print(item["titleText"])
 
 
