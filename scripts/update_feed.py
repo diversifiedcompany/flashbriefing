@@ -105,6 +105,10 @@ def main():
                 raise ValueError("Website returned a stale or future-dated edition")
             if not original(item):
                 raise ValueError("Website returned an encore")
+            if any(item["uid"] == previous["uid"] or
+                   normalized(item["mainText"]) == normalized(previous["mainText"])
+                   for previous in prior):
+                raise ValueError("Website returned a duplicate original")
         except (OSError, ValueError) as exc:
             detail = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
             print(f"::warning::Website generator unavailable ({detail})")
