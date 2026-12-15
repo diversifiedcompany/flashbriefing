@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/publish-alexa-feeds.yml', 'flashbriefing.json', 'swc-national.json', 'embert.json', 'embert/**']
+    paths: ['.github/workflows/publish-alexa-feeds.yml', 'flashbriefing.json', 'swc-national.json', 'embert.json', 'embert/**', 'hotjosh/**']
 permissions:
   contents: read
 concurrency:
@@ -22,6 +22,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     steps:
@@ -38,8 +39,48 @@ jobs:
           done
           cp embert.json "$RUNNER_TEMP/public/"
           cp -R embert "$RUNNER_TEMP/public/"
+          if [ -d hotjosh ]; then cp -R hotjosh "$RUNNER_TEMP/public/"; fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/public
+      - name: Wait for Pages artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 30); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" --jq '[.artifacts[] | select(.name == "github-pages" and .expired == false)] | length' | grep -qx 1; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Pages artifact not visible to the deployment API"
+          exit 1
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify public Hot Josh feed and archive
+        run: |
+          set -euo pipefail
+          base="https://diversifiedcompany.github.io/flashbriefing"
+          verify() {
+            local path="$1"
+            local tmp
+            tmp=$(mktemp)
+            for attempt in $(seq 1 12); do
+              if curl -fsSL --max-time 15 -H 'Cache-Control: no-cache' "$base/$path?run=$GITHUB_RUN_ID-$attempt" -o "$tmp" && cmp -s "$tmp" "$RUNNER_TEMP/public/$path"; then
+                rm -f "$tmp"
+                echo "Verified public $path"
+                return 0
+              fi
+              sleep 5
+            done
+            rm -f "$tmp"
+            echo "::error::Public content does not match staged $path"
+            return 1
+          }
+          verify flashbriefing.json
+          if [ -d "$RUNNER_TEMP/public/hotjosh" ]; then
+            for file in "$RUNNER_TEMP/public/hotjosh/"*.json; do
+              [ -f "$file" ] || continue
+              verify "hotjosh/$(basename "$file")"
+            done
+          fi
