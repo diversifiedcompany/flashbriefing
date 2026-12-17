@@ -2,6 +2,8 @@ name: Daily Hot Josh Feed Update
 
 on:
   schedule:
+    # Early Central-time attempts provide headroom for delayed GitHub schedules.
+    - cron: '17 6,9 * * *'
     - cron: '7 11,13,16 * * *'
   workflow_dispatch:
   push:
