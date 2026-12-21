@@ -72,5 +72,27 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.feed.read_bytes(), prior)
 
 
+    def test_utc_midnight_does_not_advance_central_release_date(self):
+        # A late GitHub schedule may cross UTC midnight before local midnight.
+        self.reserve.write_text(json.dumps({
+            "2026-12-15": {"titleText": "Hot Josh Daily Dose - Previous day",
+                           "mainText": "Original previous day story."},
+            DATE: RESERVE,
+        }))
+        with patch.object(publisher, "now_utc",
+                          return_value=datetime(2026, 12, 16, 5, 59, tzinfo=timezone.utc)):
+            publisher.main()
+        previous = json.loads(self.feed.read_text())[0]
+        self.assertEqual(previous["uid"], "20261215-hotjosh-original")
+        self.assertFalse((self.archive / f"{DATE}.json").exists())
+        with patch.object(publisher, "now_utc",
+                          return_value=datetime(2026, 12, 16, 6, 0, tzinfo=timezone.utc)):
+            publisher.main()
+        current = json.loads(self.feed.read_text())[0]
+        self.assertEqual(current["uid"], "20261216-hotjosh-original")
+        self.assertEqual(current["updateDate"], "2026-12-16T06:00:00Z")
+        self.assertEqual(json.loads((self.archive / f"{DATE}.json").read_text())["intendedDate"], DATE)
+
+
 if __name__ == "__main__":
     unittest.main()
