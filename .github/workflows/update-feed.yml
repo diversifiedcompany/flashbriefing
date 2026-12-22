@@ -5,6 +5,11 @@ on:
     # Early Central-time attempts provide headroom for delayed GitHub schedules.
     - cron: '17 6,9 * * *'
     - cron: '7 11,13,16 * * *'
+  # A completed national briefing provides an independent wake-up if cron is delayed.
+  workflow_run:
+    workflows: ["Stevens Weather Center National Briefing"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
   push:
     branches: [main]
