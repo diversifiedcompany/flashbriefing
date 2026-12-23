@@ -18,6 +18,8 @@ on:
       - 'scripts/update_feed.py'
       - 'scripts/hotjosh_original_reserve.json'
       - 'scripts/test_update_feed.py'
+      # The separate morning Embert release is another wake-up, not a feed modification.
+      - 'embert.json'
 
 permissions:
   contents: write
