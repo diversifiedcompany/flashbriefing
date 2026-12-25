@@ -1,9 +1,9 @@
 [
   {
-    "uid": "swc-national-202612240201-0500",
-    "updateDate": "2026-12-24T07:01:00Z",
+    "uid": "swc-national-202612241455-0500",
+    "updateDate": "2026-12-24T19:55:00Z",
     "titleText": "Stevens Weather Center National Forecast",
-    "mainText": "Here is the national outlook from Stevens Weather Center for Thursday, December 24. Heavy snow over the Great Lakes on Thursday and lake-effect snow on Friday. Heavy snow over parts of the Cascades, Sierras, and the Northern Intermountain Region on Thursday and lighter amounts on Friday. There is a Moderate Risk (level 3/4) of excessive rainfall over parts of the Northeast on Thursday. Forecast from the National Weather Service Weather Prediction Center.",
+    "mainText": "Here is the national outlook from Stevens Weather Center for Thursday, December 24. There is a Moderate Risk (level 3/4) of excessive rainfall over portions of New England going through tonight. Lake-effect snow expected downwind of the Lower Great Lakes on Christmas Day. Unsettled weather to continue across portions of the West with locally heavy rain for the coastal ranges and heavy snow for the higher terrain including the Cascades, Sierra Nevada, and the Northern Intermountain Region. Forecast from the National Weather Service Weather Prediction Center.",
     "redirectionUrl": "https://stevensweathercenter.com/account?section=alexa"
   }
 ]
