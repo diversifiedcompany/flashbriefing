@@ -8,6 +8,8 @@ on:
       - '.github/workflows/verify-embert-release.yml'
       - '.github/scripts/verify_embert.py'
       - '.github/scripts/test_verify_embert.py'
+      - '.github/scripts/archive_embert.py'
+      - '.github/scripts/test_archive_embert.py'
   workflow_dispatch:
   schedule:
     - cron: '11 8 * * *'
@@ -21,8 +23,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Reject stale and mismatched test releases
         run: python3 .github/scripts/test_verify_embert.py
+      - name: Audit every due daily master
+        run: |
+          python3 .github/scripts/test_archive_embert.py
+          python3 .github/scripts/archive_embert.py /tmp/embert-archive.json --audit --public
       - name: Verify public episode feed, audio, website and Spotify RSS
+        if: '!cancelled()'
         run: python3 -u .github/scripts/verify_embert.py

@@ -90,7 +90,7 @@ def check_feed(feed, digest):
 
 def check_website():
     html, _ = get(SITE + '/')
-    require(b'Play the latest published episode directly here' in html, "Missing episode player")
+    require(b'Play the latest and recent verified episodes directly here' in html, "Missing episode player")
     print('PASS: website contains the direct-player section')
 
 
